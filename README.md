@@ -78,7 +78,7 @@ One bridge forwards **all** nearby WiZ ESP-NOW remotes simultaneously—just fil
 [![Import Smart Dial Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fbobbyzero%2Fha-wiz-espnow-bridge%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fwiz_espnow_bridge%2Fsmart_dial.yaml)
 
 - **Tap dial (`on`):** Synchronized toggle restoring previous brightness and color (`light.turn_off` if any target light is on, otherwise `light.turn_on`).
-- **Secondary button (`off`):** Generic Home Assistant **Action selector**—assign any scene, script, light, or service call.
+- **Long-press dial (`off`):** Generic Home Assistant **Action selector**—assign any scene, script, light, or service call.
 - **Rotary dial (`brighter` / `dimmer`):** Smooth brightness stepping designed to work cleanly even with rate-limited bridges like Philips Hue (~1 s state-update cadence). Turning right when off turns on at 1 step; turning left when off does nothing; dimming down stops at `1%`.
 - **Scene 1 / Scene 2 (short & long press):** Four generic **Action selectors** mapped to `scene_1`, `scene_2`, `scene_3` (Scene 1 long press), and `scene_4` (Scene 2 long press).
 
@@ -111,6 +111,10 @@ data:
 - **Missed dial turns or delayed clicks:** Ensure `power_save_mode: none` is set under `wifi:` on the ESPHome node.
 - **Dial dims in the wrong direction:** Some BLE-only WiZ dimmers use `0x08` = brighter / `0x09` = dimmer, while ESP-NOW WiZ remotes use `0x08` = dimmer / `0x09` = brighter. If you encounter an ESP-NOW model with swapped codes, swap `0x08` and `0x09` in [wiz_espnow_bridge.yaml](esphome/packages/wiz_espnow_bridge.yaml).
 - **Inspecting an unknown WiZ remote:** Flash [esphome/sniffer/wiz_espnow_sniffer.yaml](esphome/sniffer/wiz_espnow_sniffer.yaml) over USB to log raw ESP-NOW hex frames on channel 1.
+
+## Acknowledgements
+
+This project builds directly on the event schema, button naming, and 8-button automation blueprint framework created by [@janbro2](https://github.com/janbro2) in [janbro2/ha-wiz-ble-smart-dimmer](https://github.com/janbro2/ha-wiz-ble-smart-dimmer) (**WiZ BLE Smart Dimmer (Unofficial)**).
 
 ## License
 

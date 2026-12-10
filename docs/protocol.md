@@ -8,7 +8,7 @@ Although product pages for the WiZ Smart Dial Switch mention Bluetooth (used in 
 
 | Accessory | Transport | Handled by |
 |---|---|---|
-| WiZ 8-button BLE Smart Dimmer (2026) | BLE advertisements (`0x0617`) | Bluetooth proxy / `wiz_ble_dimmer` |
+| WiZ 8-button BLE Smart Dimmer (2026) | BLE advertisements (`0x0617`) | Bluetooth proxy / [`wiz_ble_dimmer`](https://github.com/janbro2/ha-wiz-ble-smart-dimmer) |
 | WiZ Smart Dial Switch (`929003792301`) | ESP-NOW broadcast frames | This bridge (ESP32 + ESPHome `espnow`) |
 | Classic WiZmote | ESP-NOW broadcast frames | This bridge (ESP32 + ESPHome `espnow`) |
 
@@ -33,7 +33,7 @@ Byte(s)  Example       Description
 | Physical Input (Smart Dial) | Byte 6 | Code (`data[6..7]`) | Emitted `action` |
 |---|---|---|---|
 | Dial tap (On) | `0x01` | `0101` | `on` |
-| Secondary button (Off) | `0x02` | `0201` | `off` |
+| Long-press dial (Off) | `0x02` | `0201` | `off` |
 | Night / Moon (WiZmote) | `0x03` | `0301` | `night` |
 | Rotate left / Dim down (CCW) | `0x08` | `0801` | `dimmer` |
 | Rotate right / Brighten up (CW) | `0x09` | `0901` | `brighter` |
@@ -43,7 +43,7 @@ Byte(s)  Example       Description
 | Scene 2 (long press) | `0x13` | `1301` | `scene_4` |
 | Any other byte `0xNN` | `0xNN` | `NN01` | `button_<nn>` |
 
-> **Important difference vs. the BLE 8-button dimmer:** In WiZ's ESP-NOW protocol (`WiZmote` and Smart Dial Switch), **`0x08` is dim down (CCW)** and **`0x09` is brighten up (CW)**—the reverse of the `0x0617` BLE dimmer payload where `0801` is brighter and `0901` is dimmer.
+> **Important difference vs. the BLE 8-button dimmer:** In WiZ's ESP-NOW protocol (`WiZmote` and Smart Dial Switch), **`0x08` is dim down (CCW)** and **`0x09` is brighten up (CW)**—the reverse of the `0x0617` BLE dimmer payload documented in [janbro2/ha-wiz-ble-smart-dimmer](https://github.com/janbro2/ha-wiz-ble-smart-dimmer) where `0801` is brighter and `0901` is dimmer.
 
 ## Multi-Channel Sweep & Deduplication
 
