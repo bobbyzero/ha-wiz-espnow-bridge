@@ -1,0 +1,267 @@
+blueprint:
+  name: WiZ ESP-NOW Smart Dial Switch
+  description: >
+    Control any Home Assistant lights and actions from a WiZ Smart Dial Switch
+    bridged via ESPHome ESP-NOW (esphome.wiz_dimmer_button). Supports synchronized
+    toggle on dial tap, smooth rotary dimming, a customizable secondary ('off')
+    button action, and customizable actions for Scene 1/2 short and long presses.
+  domain: automation
+  source_url: https://github.com/bobbyzero/ha-wiz-espnow-bridge/blob/main/blueprints/automation/wiz_espnow_bridge/smart_dial.yaml
+  input:
+    remote_mac:
+      name: Remote MAC address
+      description: >
+        Uppercase MAC address of the WiZ Smart Dial Switch (e.g. AA:BB:CC:DD:EE:FF).
+        Check the 'Last WiZ Event' entity on WiZ ESP-NOW Bridge to discover your remote.
+      default: ""
+      selector:
+        text: {}
+    light_target:
+      name: Lights to toggle and dim
+      selector:
+        target:
+          entity:
+            domain: light
+    brightness_step:
+      name: Brightness change per dial step
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          step: 1
+          mode: slider
+          unit_of_measurement: "%"
+    off_action:
+      name: Secondary ('off') button action
+      description: Optional action(s) to run when pressing the secondary ('off') button.
+      default: []
+      selector:
+        action: {}
+    scene_1_action:
+      name: Scene 1 (short press)
+      description: Optional action(s) to run on a short press of Scene 1.
+      default: []
+      selector:
+        action: {}
+    scene_2_action:
+      name: Scene 2 (short press)
+      description: Optional action(s) to run on a short press of Scene 2.
+      default: []
+      selector:
+        action: {}
+    scene_1_long_action:
+      name: Scene 1 (long press)
+      description: Optional action(s) to run on a long press of Scene 1 (scene_3 event).
+      default: []
+      selector:
+        action: {}
+    scene_2_long_action:
+      name: Scene 2 (long press)
+      description: Optional action(s) to run on a long press of Scene 2 (scene_4 event).
+      default: []
+      selector:
+        action: {}
+
+triggers:
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: "on"
+    id: "on"
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: "off"
+    id: "off"
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: brighter
+    id: brighter
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: dimmer
+    id: dimmer
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: scene_1
+    id: scene_1
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: scene_2
+    id: scene_2
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: scene_3
+    id: scene_3
+  - trigger: event
+    event_type: esphome.wiz_dimmer_button
+    event_data:
+      address: !input remote_mac
+      action: scene_4
+    id: scene_4
+
+conditions: []
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: "on"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ any_light_on | bool }}"
+            then:
+              - action: light.turn_off
+                target: !input light_target
+            else:
+              - action: light.turn_on
+                target: !input light_target
+      - conditions:
+          - condition: trigger
+            id: "off"
+        sequence: !input off_action
+      - conditions:
+          - condition: trigger
+            id: scene_1
+        sequence: !input scene_1_action
+      - conditions:
+          - condition: trigger
+            id: scene_2
+        sequence: !input scene_2_action
+      - conditions:
+          - condition: trigger
+            id: scene_3
+        sequence: !input scene_1_long_action
+      - conditions:
+          - condition: trigger
+            id: scene_4
+        sequence: !input scene_2_long_action
+      - conditions:
+          - condition: trigger
+            id:
+              - brighter
+              - dimmer
+          - condition: template
+            value_template: "{{ trigger.id == 'brighter' or (any_light_on | bool) }}"
+        sequence:
+          - variables:
+              same_action: "{{ trigger.id }}"
+              opp_action: "{{ 'dimmer' if trigger.id == 'brighter' else 'brighter' }}"
+              dir: "{{ 1 if trigger.id == 'brighter' else -1 }}"
+              start_pct: >-
+                {% set on_ents = target_lights | select('is_state', 'on') | list %}
+                {% set ref = on_ents[0] if on_ents | length > 0 else (target_lights[0] if target_lights | length > 0 else '') %}
+                {% if ref %}
+                  {% set b = state_attr(ref, 'brightness') %}
+                  {{ ((b | float / 2.55) | round(0) | int) if b is not none else (100 if is_state(ref, 'on') else 0) }}
+                {% else %}
+                  0
+                {% endif %}
+          - repeat:
+              sequence:
+                - action: light.turn_on
+                  target: !input light_target
+                  data:
+                    brightness_pct: "{{ [[(start_pct | int) + ((dir | int) * repeat.index * (brightness_step | int)), 1] | max, 100] | min }}"
+                    transition: 0.2
+                - wait_for_trigger:
+                    - trigger: event
+                      event_type: esphome.wiz_dimmer_button
+                      event_data:
+                        address: !input remote_mac
+                  timeout:
+                    milliseconds: 1100
+                  continue_on_timeout: true
+                - if:
+                    - condition: template
+                      value_template: "{{ wait.trigger is not none and wait.trigger.event.data.action != same_action }}"
+                  then:
+                    - choose:
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ wait.trigger.event.data.action == opp_action }}"
+                          sequence:
+                            - variables:
+                                cur: "{{ [[(start_pct | int) + ((dir | int) * repeat.index * (brightness_step | int)), 1] | max, 100] | min }}"
+                            - action: light.turn_on
+                              target: !input light_target
+                              data:
+                                brightness_pct: "{{ [[(cur | int) - ((dir | int) * (brightness_step | int)), 1] | max, 100] | min }}"
+                                transition: 0.2
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ wait.trigger.event.data.action == 'on' }}"
+                          sequence:
+                            - if:
+                                - condition: template
+                                  value_template: "{{ (target_lights | select('is_state', 'on') | list | length) > 0 or same_action == 'brighter' }}"
+                              then:
+                                - action: light.turn_off
+                                  target: !input light_target
+                              else:
+                                - action: light.turn_on
+                                  target: !input light_target
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ wait.trigger.event.data.action == 'off' }}"
+                          sequence: !input off_action
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_1' }}"
+                          sequence: !input scene_1_action
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_2' }}"
+                          sequence: !input scene_2_action
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_3' }}"
+                          sequence: !input scene_1_long_action
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_4' }}"
+                          sequence: !input scene_2_long_action
+              until:
+                - condition: template
+                  value_template: "{{ wait.trigger is none or wait.trigger.event.data.action != same_action or repeat.index >= 25 }}"
+mode: single
+max_exceeded: silent
+variables:
+  light_target: !input light_target
+  brightness_step: !input brightness_step
+  target_lights: >-
+    {% set ns = namespace(entities=[]) %}
+    {% if light_target.entity_id is defined %}
+      {% if light_target.entity_id is string %}
+        {% set ns.entities = ns.entities + [light_target.entity_id] %}
+      {% else %}
+        {% set ns.entities = ns.entities + (light_target.entity_id | list) %}
+      {% endif %}
+    {% endif %}
+    {% if light_target.device_id is defined %}
+      {% set devs = [light_target.device_id] if light_target.device_id is string else (light_target.device_id | list) %}
+      {% for d in devs %}
+        {% set ns.entities = ns.entities + (device_entities(d) | select('match', '^light[.]') | list) %}
+      {% endfor %}
+    {% endif %}
+    {% if light_target.area_id is defined %}
+      {% set areas = [light_target.area_id] if light_target.area_id is string else (light_target.area_id | list) %}
+      {% for a in areas %}
+        {% set ns.entities = ns.entities + (area_entities(a) | select('match', '^light[.]') | list) %}
+      {% endfor %}
+    {% endif %}
+    {{ ns.entities }}
+  any_light_on: "{{ (target_lights | select('is_state', 'on') | list | length) > 0 }}"

@@ -1,0 +1,87 @@
+# Standalone USB-only ESP-NOW sniffer for inspecting raw WiZ remote packets
+# without configuring Wi-Fi. Defaults to ESP32-C3; for classic ESP32 remove
+# `hardware_uart: USB_SERIAL_JTAG` and set `board: esp32dev` / `variant: esp32`.
+# For ESP32-S3 set `board: esp32-s3-devkitc-1` / `variant: esp32s3`.
+
+esphome:
+  name: wiz-espnow-sniffer
+  friendly_name: WiZ ESP-NOW Sniffer
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  hardware_uart: USB_SERIAL_JTAG
+
+espnow:
+  channel: 1
+  auto_add_peer: true
+  on_unknown_peer:
+    then:
+      - lambda: |-
+          char src[18], dst[18];
+          snprintf(src, sizeof(src), "%02X:%02X:%02X:%02X:%02X:%02X",
+                   info.src_addr[0], info.src_addr[1], info.src_addr[2],
+                   info.src_addr[3], info.src_addr[4], info.src_addr[5]);
+          snprintf(dst, sizeof(dst), "%02X:%02X:%02X:%02X:%02X:%02X",
+                   info.des_addr[0], info.des_addr[1], info.des_addr[2],
+                   info.des_addr[3], info.des_addr[4], info.des_addr[5]);
+          std::string hex;
+          hex.reserve(size * 2);
+          char b[3];
+          for (uint16_t i = 0; i < size; i++) {
+            snprintf(b, sizeof(b), "%02X", data[i]);
+            hex += b;
+          }
+          ESP_LOGI("SNIFF", "UNKNOWN src=%s dst=%s rssi=%d len=%u hex=%s",
+                   src, dst, info.rx_ctrl->rssi, size, hex.c_str());
+  on_broadcast:
+    - then:
+        - lambda: |-
+            char src[18], dst[18];
+            snprintf(src, sizeof(src), "%02X:%02X:%02X:%02X:%02X:%02X",
+                     info.src_addr[0], info.src_addr[1], info.src_addr[2],
+                     info.src_addr[3], info.src_addr[4], info.src_addr[5]);
+            snprintf(dst, sizeof(dst), "%02X:%02X:%02X:%02X:%02X:%02X",
+                     info.des_addr[0], info.des_addr[1], info.des_addr[2],
+                     info.des_addr[3], info.des_addr[4], info.des_addr[5]);
+            std::string hex;
+            hex.reserve(size * 2);
+            char b[3];
+            for (uint16_t i = 0; i < size; i++) {
+              snprintf(b, sizeof(b), "%02X", data[i]);
+              hex += b;
+            }
+            ESP_LOGI("SNIFF", "BCAST src=%s dst=%s rssi=%d len=%u hex=%s",
+                     src, dst, info.rx_ctrl->rssi, size, hex.c_str());
+  on_receive:
+    - then:
+        - lambda: |-
+            char src[18], dst[18];
+            snprintf(src, sizeof(src), "%02X:%02X:%02X:%02X:%02X:%02X",
+                     info.src_addr[0], info.src_addr[1], info.src_addr[2],
+                     info.src_addr[3], info.src_addr[4], info.src_addr[5]);
+            snprintf(dst, sizeof(dst), "%02X:%02X:%02X:%02X:%02X:%02X",
+                     info.des_addr[0], info.des_addr[1], info.des_addr[2],
+                     info.des_addr[3], info.des_addr[4], info.des_addr[5]);
+            std::string hex;
+            hex.reserve(size * 2);
+            char b[3];
+            for (uint16_t i = 0; i < size; i++) {
+              snprintf(b, sizeof(b), "%02X", data[i]);
+              hex += b;
+            }
+            ESP_LOGI("SNIFF", "UNICAST src=%s dst=%s rssi=%d len=%u hex=%s",
+                     src, dst, info.rx_ctrl->rssi, size, hex.c_str());
+
+interval:
+  - interval: 5s
+    then:
+      - logger.log:
+          level: INFO
+          tag: SNIFF
+          format: "Listening for ESP-NOW packets on ch=1..."

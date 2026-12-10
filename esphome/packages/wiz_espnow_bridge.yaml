@@ -1,0 +1,118 @@
+# Reusable ESPHome package: WiZ ESP-NOW Bridge
+#
+# Requirements in your host YAML:
+# - ESPHome 2025.6+ (built-in espnow component)
+# - ESP32 / ESP32-C3 / ESP32-S3 with `framework: type: esp-idf`
+# - `wifi:` with `power_save_mode: none` (recommended for reliable ESP-NOW reception)
+# - `api:` enabled (and "Allow the device to perform Home Assistant actions" enabled in HA)
+
+sensor:
+  - platform: wifi_signal
+    name: "Wi-Fi Signal"
+    update_interval: 60s
+
+text_sensor:
+  - platform: template
+    id: last_wiz_event
+    name: "Last WiZ Event"
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+    bssid:
+      name: "Connected BSSID"
+
+script:
+  - id: emit_wiz_event
+    mode: queued
+    max_runs: 20
+    parameters:
+      address: string
+      action: string
+      code: string
+      rssi: int
+      sequence: uint32_t
+      battery: int
+    then:
+      - logger.log:
+          level: INFO
+          tag: WIZ
+          format: "addr=%s action=%s code=%s seq=%lu bat=%d rssi=%d"
+          args:
+            - address.c_str()
+            - action.c_str()
+            - code.c_str()
+            - static_cast<unsigned long>(sequence)
+            - battery
+            - rssi
+      - text_sensor.template.publish:
+          id: last_wiz_event
+          state: !lambda 'return address + ": " + action;'
+      - homeassistant.event:
+          event: esphome.wiz_dimmer_button
+          data:
+            address: !lambda 'return address;'
+            action: !lambda 'return action;'
+            code: !lambda 'return code;'
+            rssi: !lambda 'return std::to_string(rssi);'
+            sequence: !lambda 'return std::to_string(sequence);'
+            battery: !lambda 'return std::to_string(battery);'
+
+espnow:
+  auto_add_peer: false
+  on_unknown_peer:
+    then:
+      - lambda: |-
+          if (size != 13) return;
+          if ((data[0] != 0x81 && data[0] != 0x91) || data[5] != 0x20 || data[7] != 0x01) return;
+
+          uint64_t mac_key = 0;
+          for (int i = 0; i < 6; i++) {
+            mac_key = (mac_key << 8) | info.src_addr[i];
+          }
+
+          uint32_t seq = static_cast<uint32_t>(data[1]) |
+                         (static_cast<uint32_t>(data[2]) << 8) |
+                         (static_cast<uint32_t>(data[3]) << 16) |
+                         (static_cast<uint32_t>(data[4]) << 24);
+
+          static std::map<uint64_t, uint32_t> last_seq;
+          auto it = last_seq.find(mac_key);
+          if (it != last_seq.end() && seq <= it->second && (it->second - seq) < 16) {
+            return;
+          }
+          if (it == last_seq.end() && last_seq.size() >= 32) {
+            last_seq.clear();
+          }
+          last_seq[mac_key] = seq;
+
+          char src[18];
+          snprintf(src, sizeof(src), "%02X:%02X:%02X:%02X:%02X:%02X",
+                   info.src_addr[0], info.src_addr[1], info.src_addr[2],
+                   info.src_addr[3], info.src_addr[4], info.src_addr[5]);
+
+          std::string action;
+          switch (data[6]) {
+            case 0x01: action = "on"; break;
+            case 0x02: action = "off"; break;
+            case 0x03: action = "night"; break;
+            case 0x08: action = "dimmer"; break;
+            case 0x09: action = "brighter"; break;
+            case 0x10: action = "scene_1"; break;
+            case 0x11: action = "scene_2"; break;
+            case 0x12: action = "scene_3"; break;
+            case 0x13: action = "scene_4"; break;
+            default: {
+              char buf[16];
+              snprintf(buf, sizeof(buf), "button_%02x", data[6]);
+              action = buf;
+              break;
+            }
+          }
+
+          char code[5];
+          snprintf(code, sizeof(code), "%02X%02X", data[6], data[7]);
+
+          int battery = static_cast<int>(data[8]);
+          int rssi = static_cast<int>(info.rx_ctrl->rssi);
+
+          id(emit_wiz_event)->execute(std::string(src), action, std::string(code), rssi, seq, battery);
