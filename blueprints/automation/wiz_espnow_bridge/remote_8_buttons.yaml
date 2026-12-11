@@ -1,10 +1,11 @@
 blueprint:
-  name: WiZ ESP-NOW Remote / WiZmote – 8+ buttons
+  name: WiZ ESP-NOW / BLE Dimmer – 8+ buttons
   description: >
-    Control any Home Assistant lights and optional scenes from a WiZ ESP-NOW remote
-    (such as a WiZmote or multi-button dimmer) bridged via ESPHome ESP-NOW
-    (esphome.wiz_dimmer_button). Includes smooth dimming, four optional scene
-    pickers, and an optional Night button action.
+    Control any Home Assistant lights and custom actions from an 8-button WiZ
+    dimmer or WiZmote (BLE or ESP-NOW) bridged via ESPHome (esphome.wiz_dimmer_button).
+    Dedicated ON (restores last brightness and color), dedicated OFF, smooth
+    Hue-friendly dimming, four customizable button actions, and an optional Night
+    button action.
   domain: automation
   source_url: https://github.com/bobbyzero/ha-wiz-espnow-bridge/blob/main/blueprints/automation/wiz_espnow_bridge/remote_8_buttons.yaml
   input:
@@ -17,21 +18,11 @@ blueprint:
       selector:
         text: {}
     light_target:
-      name: Lights to turn on/off and dim
+      name: Lights to control and dim
       selector:
         target:
           entity:
             domain: light
-    on_brightness:
-      name: Brightness for ON button
-      default: 100
-      selector:
-        number:
-          min: 1
-          max: 100
-          step: 1
-          mode: slider
-          unit_of_measurement: "%"
     brightness_step:
       name: Brightness change per + / - step
       default: 10
@@ -42,33 +33,33 @@ blueprint:
           step: 1
           mode: slider
           unit_of_measurement: "%"
-    scene_1:
-      name: Scene 1 (optional)
-      default: ""
+    button_1_action:
+      name: Button 1 (Scene 1)
+      description: Optional action(s) to run when pressing Button 1 (scene_1 event).
+      default: []
       selector:
-        entity:
-          domain: scene
-    scene_2:
-      name: Scene 2 (optional)
-      default: ""
+        action: {}
+    button_2_action:
+      name: Button 2 (Scene 2)
+      description: Optional action(s) to run when pressing Button 2 (scene_2 event).
+      default: []
       selector:
-        entity:
-          domain: scene
-    scene_3:
-      name: Scene 3 (optional)
-      default: ""
+        action: {}
+    button_3_action:
+      name: Button 3 (Scene 3)
+      description: Optional action(s) to run when pressing Button 3 (scene_3 event).
+      default: []
       selector:
-        entity:
-          domain: scene
-    scene_4:
-      name: Scene 4 (optional)
-      default: ""
+        action: {}
+    button_4_action:
+      name: Button 4 (Scene 4)
+      description: Optional action(s) to run when pressing Button 4 (scene_4 event).
+      default: []
       selector:
-        entity:
-          domain: scene
+        action: {}
     night_action:
       name: Night button action (optional)
-      description: Optional action(s) to run when pressing the Night / Moon button (0301).
+      description: Optional action(s) to run when pressing the Night / Moon button (0301, WiZmote).
       default: []
       selector:
         action: {}
@@ -138,8 +129,6 @@ actions:
         sequence:
           - action: light.turn_on
             target: !input light_target
-            data:
-              brightness_pct: !input on_brightness
       - conditions:
           - condition: trigger
             id: "off"
@@ -153,39 +142,19 @@ actions:
       - conditions:
           - condition: trigger
             id: scene_1
-          - condition: template
-            value_template: "{{ scene_1 | default('', true) | string | length > 0 }}"
-        sequence:
-          - action: scene.turn_on
-            target:
-              entity_id: "{{ scene_1 }}"
+        sequence: !input button_1_action
       - conditions:
           - condition: trigger
             id: scene_2
-          - condition: template
-            value_template: "{{ scene_2 | default('', true) | string | length > 0 }}"
-        sequence:
-          - action: scene.turn_on
-            target:
-              entity_id: "{{ scene_2 }}"
+        sequence: !input button_2_action
       - conditions:
           - condition: trigger
             id: scene_3
-          - condition: template
-            value_template: "{{ scene_3 | default('', true) | string | length > 0 }}"
-        sequence:
-          - action: scene.turn_on
-            target:
-              entity_id: "{{ scene_3 }}"
+        sequence: !input button_3_action
       - conditions:
           - condition: trigger
             id: scene_4
-          - condition: template
-            value_template: "{{ scene_4 | default('', true) | string | length > 0 }}"
-        sequence:
-          - action: scene.turn_on
-            target:
-              entity_id: "{{ scene_4 }}"
+        sequence: !input button_4_action
       - conditions:
           - condition: trigger
             id:
@@ -244,8 +213,6 @@ actions:
                           sequence:
                             - action: light.turn_on
                               target: !input light_target
-                              data:
-                                brightness_pct: !input on_brightness
                         - conditions:
                             - condition: template
                               value_template: "{{ wait.trigger.event.data.action == 'off' }}"
@@ -258,32 +225,20 @@ actions:
                           sequence: !input night_action
                         - conditions:
                             - condition: template
-                              value_template: "{{ wait.trigger.event.data.action == 'scene_1' and (scene_1 | default('', true) | string | length > 0) }}"
-                          sequence:
-                            - action: scene.turn_on
-                              target:
-                                entity_id: "{{ scene_1 }}"
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_1' }}"
+                          sequence: !input button_1_action
                         - conditions:
                             - condition: template
-                              value_template: "{{ wait.trigger.event.data.action == 'scene_2' and (scene_2 | default('', true) | string | length > 0) }}"
-                          sequence:
-                            - action: scene.turn_on
-                              target:
-                                entity_id: "{{ scene_2 }}"
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_2' }}"
+                          sequence: !input button_2_action
                         - conditions:
                             - condition: template
-                              value_template: "{{ wait.trigger.event.data.action == 'scene_3' and (scene_3 | default('', true) | string | length > 0) }}"
-                          sequence:
-                            - action: scene.turn_on
-                              target:
-                                entity_id: "{{ scene_3 }}"
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_3' }}"
+                          sequence: !input button_3_action
                         - conditions:
                             - condition: template
-                              value_template: "{{ wait.trigger.event.data.action == 'scene_4' and (scene_4 | default('', true) | string | length > 0) }}"
-                          sequence:
-                            - action: scene.turn_on
-                              target:
-                                entity_id: "{{ scene_4 }}"
+                              value_template: "{{ wait.trigger.event.data.action == 'scene_4' }}"
+                          sequence: !input button_4_action
               until:
                 - condition: template
                   value_template: "{{ wait.trigger is none or wait.trigger.event.data.action != same_action or repeat.index >= 25 }}"

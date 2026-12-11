@@ -1,9 +1,9 @@
-# Reusable ESPHome package: WiZ ESP-NOW Bridge
+# Reusable ESPHome package: WiZ ESP-NOW + BLE Bridge
 #
 # Requirements in your host YAML:
-# - ESPHome 2025.6+ (built-in espnow component)
+# - ESPHome 2025.6+ (built-in espnow and esp32_ble_tracker components)
 # - ESP32 / ESP32-C3 / ESP32-S3 with `framework: type: esp-idf`
-# - `wifi:` with `power_save_mode: none` (recommended for reliable ESP-NOW reception)
+# - `wifi:` with `power_save_mode: light` (required for ESP-IDF Wi-Fi + BLE coexistence)
 # - `api:` enabled (and "Allow the device to perform Home Assistant actions" enabled in HA)
 
 sensor:
@@ -26,6 +26,7 @@ script:
     mode: queued
     max_runs: 20
     parameters:
+      transport: string
       address: string
       action: string
       code: string
@@ -36,8 +37,9 @@ script:
       - logger.log:
           level: INFO
           tag: WIZ
-          format: "addr=%s action=%s code=%s seq=%lu bat=%d rssi=%d"
+          format: "transport=%s addr=%s action=%s code=%s seq=%lu bat=%d rssi=%d"
           args:
+            - transport.c_str()
             - address.c_str()
             - action.c_str()
             - code.c_str()
@@ -50,6 +52,7 @@ script:
       - homeassistant.event:
           event: esphome.wiz_dimmer_button
           data:
+            transport: !lambda 'return transport;'
             address: !lambda 'return address;'
             action: !lambda 'return action;'
             code: !lambda 'return code;'
@@ -115,4 +118,74 @@ espnow:
           int battery = static_cast<int>(data[8]);
           int rssi = static_cast<int>(info.rx_ctrl->rssi);
 
-          id(emit_wiz_event)->execute(std::string(src), action, std::string(code), rssi, seq, battery);
+          id(emit_wiz_event)->execute(std::string("espnow"), std::string(src), action, std::string(code), rssi, seq, battery);
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
+    interval: 100ms
+    window: 50ms
+  on_ble_advertise:
+    then:
+      - lambda: |-
+          for (const auto &mfg : x.get_manufacturer_datas()) {
+            if (mfg.uuid.type() != decltype(mfg.uuid)::Type::UUID16 || mfg.uuid.uuid16() != 0x0617) {
+              continue;
+            }
+            const auto &d = mfg.data;
+            if (d.size() != 23) continue;
+            if (d[0] != 0x40 || (d[10] != 0x81 && d[10] != 0x91) || d[15] != 0x20 || d[17] != 0x01) {
+              continue;
+            }
+
+            uint64_t mac_key = 0;
+            for (int i = 1; i <= 6; i++) {
+              mac_key = (mac_key << 8) | d[i];
+            }
+
+            uint32_t seq = static_cast<uint32_t>(d[11]) |
+                           (static_cast<uint32_t>(d[12]) << 8) |
+                           (static_cast<uint32_t>(d[13]) << 16) |
+                           (static_cast<uint32_t>(d[14]) << 24);
+
+            static std::map<uint64_t, uint32_t> last_seq;
+            auto it = last_seq.find(mac_key);
+            if (it != last_seq.end() && seq <= it->second && (it->second - seq) < 16) {
+              continue;
+            }
+            if (it == last_seq.end() && last_seq.size() >= 32) {
+              last_seq.clear();
+            }
+            last_seq[mac_key] = seq;
+
+            char src[18];
+            snprintf(src, sizeof(src), "%02X:%02X:%02X:%02X:%02X:%02X",
+                     d[1], d[2], d[3], d[4], d[5], d[6]);
+
+            std::string action;
+            switch (d[16]) {
+              case 0x01: action = "on"; break;
+              case 0x02: action = "off"; break;
+              case 0x03: action = "night"; break;
+              case 0x08: action = "dimmer"; break;
+              case 0x09: action = "brighter"; break;
+              case 0x10: action = "scene_1"; break;
+              case 0x11: action = "scene_2"; break;
+              case 0x12: action = "scene_3"; break;
+              case 0x13: action = "scene_4"; break;
+              default: {
+                char buf[16];
+                snprintf(buf, sizeof(buf), "button_%02x", d[16]);
+                action = buf;
+                break;
+              }
+            }
+
+            char code[5];
+            snprintf(code, sizeof(code), "%02X%02X", d[16], d[17]);
+
+            int battery = static_cast<int>(d[18]);
+            int rssi = x.get_rssi();
+
+            id(emit_wiz_event)->execute(std::string("ble"), std::string(src), action, std::string(code), rssi, seq, battery);
+          }

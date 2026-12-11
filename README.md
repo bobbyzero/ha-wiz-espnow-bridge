@@ -1,14 +1,18 @@
-# WiZ ESP-NOW Bridge for Home Assistant
+# WiZ ESP-NOW + BLE Bridge for Home Assistant
 
-Use the **Philips WiZ Smart Dial Switch** (`929003792301` / `8720169077027`), **WiZmote**, and other WiZ ESP-NOW remotes directly in **Home Assistant**—with **no WiZ bulbs, WiZ app, or cloud account required**.
+Use the **Philips WiZ Smart Dial Switch** (`929003792301` / `8720169077027`), **WiZ 8-button BLE Smart Dimmer** (2026), **WiZmote**, and other WiZ remotes directly in **Home Assistant**—with **no WiZ bulbs, WiZ app, cloud account, or third-party Home Assistant custom integration required**.
 
-An always-on **ESP32 / ESP32-C3 / ESP32-S3** running ESPHome listens for WiZ ESP-NOW broadcast frames, deduplicates multi-channel repeats per remote MAC, and emits `esphome.wiz_dimmer_button` events straight onto the Home Assistant event bus. Two ready-to-import automation blueprints let you control **any** Home Assistant lights (Hue, Zigbee, Matter, Govee, WLED, etc.) and custom actions.
+An always-on **ESP32 / ESP32-C3 / ESP32-S3** running ESPHome listens simultaneously for WiZ **ESP-NOW** broadcast frames and **BLE** (`0x0617`) advertisements, deduplicates repeats per remote MAC, and emits `esphome.wiz_dimmer_button` events straight onto the Home Assistant event bus. Two ready-to-import automation blueprints let you control **any** Home Assistant lights (Hue, Zigbee, Matter, Govee, WLED, etc.) and custom actions.
 
-## Why ESP-NOW instead of Bluetooth?
+## Why both ESP-NOW and BLE?
 
-Although product listings for the WiZ Smart Dial Switch mention Bluetooth (for ecosystem/app setup), button presses and rotary dial turns are broadcast using Espressif's **ESP-NOW** protocol over 2.4 GHz Wi-Fi—not Bluetooth Low Energy advertisements. A Bluetooth proxy won't see it, whereas any ESP32 running ESPHome's built-in `espnow` component receives it reliably.
+WiZ accessories split across two local protocols:
+- **ESP-NOW remotes** (such as the **WiZ Smart Dial Switch** and **WiZmote**): although product listings for the Smart Dial mention Bluetooth (used in WiZ app pairing), button presses and rotary dial turns are broadcast using Espressif's **ESP-NOW** protocol over 2.4 GHz Wi-Fi—so a Bluetooth proxy alone won't see them.
+- **BLE remotes** (such as the **2026 WiZ 8-button BLE Smart Dimmer**): broadcast button presses inside **BLE manufacturer data (`0x0617`)**, wrapping the exact same 13-byte WiZ payload.
 
-See [docs/protocol.md](docs/protocol.md) for the reverse-engineered 13-byte frame layout and button codes.
+Because a single ESP32 running ESPHome supports both `espnow` and `esp32_ble_tracker` side by side, one flashed board bridges **all** of your WiZ remotes uniformly to Home Assistant.
+
+See [docs/protocol.md](docs/protocol.md) for both the 13-byte ESP-NOW and 23-byte BLE frame layouts and button codes.
 
 ## What's Included
 
@@ -17,15 +21,15 @@ See [docs/protocol.md](docs/protocol.md) for the reverse-engineered 13-byte fram
   - [esphome/examples/esp32-c3.yaml](esphome/examples/esp32-c3.yaml)
   - [esphome/examples/esp32.yaml](esphome/examples/esp32.yaml)
   - [esphome/examples/esp32-s3.yaml](esphome/examples/esp32-s3.yaml)
-- **USB-only packet sniffer:** [esphome/sniffer/wiz_espnow_sniffer.yaml](esphome/sniffer/wiz_espnow_sniffer.yaml) (for inspecting new remotes without Wi-Fi)
+- **USB-only ESP-NOW packet sniffer:** [esphome/sniffer/wiz_espnow_sniffer.yaml](esphome/sniffer/wiz_espnow_sniffer.yaml) (for inspecting new ESP-NOW remotes without Wi-Fi)
 - **Home Assistant automation blueprints:**
   - [blueprints/automation/wiz_espnow_bridge/smart_dial.yaml](blueprints/automation/wiz_espnow_bridge/smart_dial.yaml) — dedicated to the **WiZ Smart Dial Switch**
-  - [blueprints/automation/wiz_espnow_bridge/remote_8_buttons.yaml](blueprints/automation/wiz_espnow_bridge/remote_8_buttons.yaml) — for classic **WiZmote / 8+ button remotes**
+  - [blueprints/automation/wiz_espnow_bridge/remote_8_buttons.yaml](blueprints/automation/wiz_espnow_bridge/remote_8_buttons.yaml) — for **8-button BLE dimmers** & classic **WiZmotes**
 
 ## Requirements
 
-- An **ESP32, ESP32-C3, or ESP32-S3** board powered via USB (ESP8266 is not recommended here; ESPHome's `espnow` destination/RSSI handling and ESP-IDF support require ESP32).
-- **ESPHome 2025.6+** (uses the built-in `espnow` component and `esp-idf` framework).
+- An **ESP32, ESP32-C3, or ESP32-S3** board powered via USB (ESP8266 is not supported for ESP-IDF Wi-Fi + BLE coexistence and ESP-NOW destination/RSSI handling).
+- **ESPHome 2025.6+** (tested with `2026.11.2`, using built-in `espnow`, `esp32_ble_tracker`, and `esp-idf`).
 - **Home Assistant** on the same local network.
 
 ---
@@ -54,7 +58,7 @@ Pick the example matching your board (`esp32-c3.yaml`, `esp32.yaml`, or `esp32-s
 esphome run esphome/examples/esp32-c3.yaml
 ```
 
-> **Adding to an existing ESPHome device?** Include `esphome/packages/wiz_espnow_bridge.yaml` in your node's `packages:` section, ensure `framework: type: esp-idf` is set, and set `power_save_mode: none` under `wifi:`.
+> **Adding to an existing ESPHome device?** Include `esphome/packages/wiz_espnow_bridge.yaml` in your node's `packages:` section, ensure `framework: type: esp-idf` is set, and set `power_save_mode: light` under `wifi:` (required by ESP-IDF when `esp32_ble_tracker` enables Wi-Fi + BLE software coexistence).
 
 ### 3. Add to Home Assistant & Enable Actions (Required)
 
@@ -67,7 +71,7 @@ esphome run esphome/examples/esp32-c3.yaml
 
 Press any button or turn the dial on your WiZ remote. Its uppercase MAC address and decoded action will appear immediately in the **`Last WiZ Event`** entity on your bridge device (e.g. `AA:BB:CC:DD:EE:FF: brighter`), and on the Home Assistant event bus under **`esphome.wiz_dimmer_button`**.
 
-One bridge forwards **all** nearby WiZ ESP-NOW remotes simultaneously—just filter by `address` in your automations.
+One bridge forwards **all** nearby WiZ ESP-NOW and BLE remotes simultaneously—just filter by `address` in your automations.
 
 ---
 
@@ -82,11 +86,13 @@ One bridge forwards **all** nearby WiZ ESP-NOW remotes simultaneously—just fil
 - **Rotary dial (`brighter` / `dimmer`):** Smooth brightness stepping designed to work cleanly even with rate-limited bridges like Philips Hue (~1 s state-update cadence). Turning right when off turns on at 1 step; turning left when off does nothing; dimming down stops at `1%`.
 - **Scene 1 / Scene 2 (short & long press):** Four generic **Action selectors** mapped to `scene_1`, `scene_2`, `scene_3` (Scene 1 long press), and `scene_4` (Scene 2 long press).
 
-### 2. WiZ ESP-NOW Remote / WiZmote (`remote_8_buttons.yaml`)
+### 2. WiZ ESP-NOW / BLE Dimmer – 8+ buttons (`remote_8_buttons.yaml`)
 
 [![Import 8-Button Remote Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fbobbyzero%2Fha-wiz-espnow-bridge%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fwiz_espnow_bridge%2Fremote_8_buttons.yaml)
 
-- Dedicated `on` (configurable `on_brightness`), `off`, smooth `+` / `-` dimming, four optional `scene.*` pickers (`scene_1`–`scene_4`), and an optional **Night button action** (`night` / code `0301`).
+- **ON / OFF (`on` / `off`):** Dedicated ON (restores previous brightness and color via `light.turn_on`) and dedicated OFF (`light.turn_off`).
+- **Smooth dimming (`brighter` / `dimmer`):** Hue-friendly absolute brightness stepping identical to the Smart Dial blueprint (`+` turns lights on from low brightness when off, `-` does nothing when off and clamps at `1%` when on).
+- **Buttons 1–4 & optional Night (`scene_1`–`scene_4`, `night`):** Generic Home Assistant **Action selectors** (`default: []`) so each button can trigger any scene, script, light, or service call.
 
 ---
 
@@ -97,6 +103,7 @@ Every deduplicated press or dial notch fires:
 ```yaml
 event_type: esphome.wiz_dimmer_button
 data:
+  transport: "espnow"  # "espnow" or "ble"
   address: "AA:BB:CC:DD:EE:FF"
   action: "brighter"   # on, off, night, brighter, dimmer, scene_1..scene_4, or button_<xx>
   code: "0901"
@@ -108,13 +115,13 @@ data:
 ## Troubleshooting
 
 - **Events appear in ESPHome logs / `Last WiZ Event`, but automations never trigger:** Check **Settings → Devices & services → ESPHome → WiZ ESP-NOW Bridge → Configure** and confirm **"Allow the device to perform Home Assistant actions"** is enabled.
-- **Missed dial turns or delayed clicks:** Ensure `power_save_mode: none` is set under `wifi:` on the ESPHome node.
-- **Dial dims in the wrong direction:** Some BLE-only WiZ dimmers use `0x08` = brighter / `0x09` = dimmer, while ESP-NOW WiZ remotes use `0x08` = dimmer / `0x09` = brighter. If you encounter an ESP-NOW model with swapped codes, swap `0x08` and `0x09` in [wiz_espnow_bridge.yaml](esphome/packages/wiz_espnow_bridge.yaml).
-- **Inspecting an unknown WiZ remote:** Flash [esphome/sniffer/wiz_espnow_sniffer.yaml](esphome/sniffer/wiz_espnow_sniffer.yaml) over USB to log raw ESP-NOW hex frames on channel 1.
+- **Missed presses or Wi-Fi/BLE coexistence issues:** Ensure `power_save_mode: light` is set under `wifi:` and `scan_parameters` uses passive `interval: 100ms` / `window: 50ms`.
+- **Dimming or dial works in the wrong direction:** On tested ESP-NOW and 2026 BLE remotes, `0x08` is `dimmer` and `0x09` is `brighter`. If you encounter a revision with swapped codes, swap `0x08` and `0x09` in the matching `switch` block of [wiz_espnow_bridge.yaml](esphome/packages/wiz_espnow_bridge.yaml).
+- **Inspecting an unknown WiZ ESP-NOW remote:** Flash [esphome/sniffer/wiz_espnow_sniffer.yaml](esphome/sniffer/wiz_espnow_sniffer.yaml) over USB to log raw ESP-NOW hex frames on channel 1.
 
 ## Acknowledgements
 
-This project builds directly on the event schema, button naming, and 8-button automation blueprint framework created by [@janbro2](https://github.com/janbro2) in [janbro2/ha-wiz-ble-smart-dimmer](https://github.com/janbro2/ha-wiz-ble-smart-dimmer) (**WiZ BLE Smart Dimmer (Unofficial)**).
+This project builds directly on the event schema, button naming, BLE manufacturer `0x0617` framing insights, and 8-button automation blueprint framework created by [@janbro2](https://github.com/janbro2) in [janbro2/ha-wiz-ble-smart-dimmer](https://github.com/janbro2/ha-wiz-ble-smart-dimmer) (**WiZ BLE Smart Dimmer (Unofficial)**).
 
 ## License
 
