@@ -3,8 +3,9 @@ blueprint:
   description: >
     Control any Home Assistant lights and actions from a WiZ Smart Dial Switch
     bridged via ESPHome ESP-NOW (esphome.wiz_dimmer_button). Supports synchronized
-    toggle on dial tap, smooth rotary dimming, a customizable long-press dial ('off')
-    action, and customizable actions for Scene 1/2 short and long presses.
+    toggle on dial tap, smooth rotary dimming with an optional clockwise turn-on
+    dead-zone when off, a customizable long-press dial ('off') action, and
+    customizable actions for Scene 1/2 short and long presses.
   domain: automation
   source_url: https://github.com/bobbyzero/ha-wiz-espnow-bridge/blob/main/blueprints/automation/wiz_espnow_bridge/smart_dial.yaml
   input:
@@ -32,6 +33,28 @@ blueprint:
           step: 1
           mode: slider
           unit_of_measurement: "%"
+    turn_on_by_dimming:
+      name: Turn on lights by turning dial clockwise when off
+      description: >
+        Allow turning the lights on from off by rotating the dial clockwise.
+        Disable to require tapping the dial (or pressing a scene) to turn lights on.
+      default: true
+      selector:
+        boolean: {}
+    turn_on_clicks:
+      name: Clockwise clicks required to turn on when off
+      description: >
+        Number of consecutive clockwise dial clicks (within ~1.2 s of each other)
+        needed to turn the lights on when they are off. The first N-1 clicks act
+        as a safety dead-zone; the Nth click turns the lights on at 1 brightness step.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+          mode: slider
+          unit_of_measurement: clicks
     off_action:
       name: Long-press dial ('off') action
       description: Optional action(s) to run when long-pressing the dial ('off' event).
@@ -155,18 +178,68 @@ actions:
               - brighter
               - dimmer
           - condition: template
-            value_template: "{{ trigger.id == 'brighter' or (any_light_on | bool) }}"
+            value_template: "{{ (any_light_on | bool) or (trigger.id == 'brighter' and (turn_on_by_dimming | bool)) }}"
         sequence:
+          - if:
+              - condition: template
+                value_template: "{{ not (any_light_on | bool) and (turn_on_clicks | int) > 1 }}"
+            then:
+              - repeat:
+                  count: "{{ (turn_on_clicks | int) - 1 }}"
+                  sequence:
+                    - wait_for_trigger:
+                        - trigger: event
+                          event_type: esphome.wiz_dimmer_button
+                          event_data:
+                            address: !input remote_mac
+                      timeout:
+                        milliseconds: 1200
+                      continue_on_timeout: true
+                    - if:
+                        - condition: template
+                          value_template: "{{ wait.trigger is none or wait.trigger.event.data.action != 'brighter' }}"
+                      then:
+                        - if:
+                            - condition: template
+                              value_template: "{{ wait.trigger is not none }}"
+                          then:
+                            - choose:
+                                - conditions:
+                                    - condition: template
+                                      value_template: "{{ wait.trigger.event.data.action == 'on' }}"
+                                  sequence:
+                                    - action: light.turn_on
+                                      target: !input light_target
+                                - conditions:
+                                    - condition: template
+                                      value_template: "{{ wait.trigger.event.data.action == 'off' }}"
+                                  sequence: !input off_action
+                                - conditions:
+                                    - condition: template
+                                      value_template: "{{ wait.trigger.event.data.action == 'scene_1' }}"
+                                  sequence: !input scene_1_action
+                                - conditions:
+                                    - condition: template
+                                      value_template: "{{ wait.trigger.event.data.action == 'scene_2' }}"
+                                  sequence: !input scene_2_action
+                                - conditions:
+                                    - condition: template
+                                      value_template: "{{ wait.trigger.event.data.action == 'scene_3' }}"
+                                  sequence: !input scene_1_long_action
+                                - conditions:
+                                    - condition: template
+                                      value_template: "{{ wait.trigger.event.data.action == 'scene_4' }}"
+                                  sequence: !input scene_2_long_action
+                        - stop: "Turn-on click threshold not met"
           - variables:
               same_action: "{{ trigger.id }}"
               opp_action: "{{ 'dimmer' if trigger.id == 'brighter' else 'brighter' }}"
               dir: "{{ 1 if trigger.id == 'brighter' else -1 }}"
               start_pct: >-
                 {% set on_ents = target_lights | select('is_state', 'on') | list %}
-                {% set ref = on_ents[0] if on_ents | length > 0 else (target_lights[0] if target_lights | length > 0 else '') %}
-                {% if ref %}
-                  {% set b = state_attr(ref, 'brightness') %}
-                  {{ ((b | float / 2.55) | round(0) | int) if b is not none else (100 if is_state(ref, 'on') else 0) }}
+                {% if on_ents | length > 0 %}
+                  {% set b = state_attr(on_ents[0], 'brightness') %}
+                  {{ ((b | float / 2.55) | round(0) | int) if b is not none else 100 }}
                 {% else %}
                   0
                 {% endif %}
@@ -242,6 +315,8 @@ max_exceeded: silent
 variables:
   light_target: !input light_target
   brightness_step: !input brightness_step
+  turn_on_by_dimming: !input turn_on_by_dimming
+  turn_on_clicks: !input turn_on_clicks
   target_lights: >-
     {% set ns = namespace(entities=[]) %}
     {% if light_target.entity_id is defined %}

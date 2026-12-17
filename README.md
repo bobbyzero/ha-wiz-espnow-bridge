@@ -83,7 +83,7 @@ One bridge forwards **all** nearby WiZ ESP-NOW and BLE remotes simultaneously—
 
 - **Tap dial (`on`):** Synchronized toggle restoring previous brightness and color (`light.turn_off` if any target light is on, otherwise `light.turn_on`).
 - **Long-press dial (`off`):** Generic Home Assistant **Action selector**—assign any scene, script, light, or service call.
-- **Rotary dial (`brighter` / `dimmer`):** Smooth brightness stepping designed to work cleanly even with rate-limited bridges like Philips Hue (~1 s state-update cadence). Turning right when off turns on at 1 step; turning left when off does nothing; dimming down stops at `1%`.
+- **Rotary dial (`brighter` / `dimmer`):** Smooth brightness stepping designed to work cleanly even with rate-limited bridges like Philips Hue (~1 s state-update cadence). When lights are off, clockwise turn-on is toggleable (`turn_on_by_dimming`, enabled by default) with a configurable consecutive click dead-zone (`turn_on_clicks`, `1`–`10`, default `2`) within ~1.2 s so accidental bumps are ignored; once met, the lights turn on at 1 step. Turning left when off does nothing; dimming down stops at `1%`.
 - **Scene 1 / Scene 2 (short & long press):** Four generic **Action selectors** mapped to `scene_1`, `scene_2`, `scene_3` (Scene 1 long press), and `scene_4` (Scene 2 long press).
 
 ### 2. WiZ ESP-NOW / BLE Dimmer – 8+ buttons (`remote_8_buttons.yaml`)
